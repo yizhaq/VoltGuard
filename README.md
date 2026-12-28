@@ -13,6 +13,7 @@
 - **Slim battery icon** with a large voltage, the percentage and the minimum voltage
 - **Steady readout:** a change of one or two tenths is shown only if it lasts 2.5 seconds
 - **Voice alerts** at 70%, 35% and 15% (landing). Each one is read once; the landing alert beeps three times first
+- **Quiet start**: nothing is read at power-up, model change or battery connection. Only thresholds crossed later are read; a battery already at the landing level gets the three beeps only
 - **Voltage on demand:** press SJ to hear it, one reading per press; hold 3 seconds to reset the minimum
 - **ADC2** is the default voltage sensor
 - **1S to 14S** LiPo, with ratio and offset calibration
