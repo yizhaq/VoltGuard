@@ -40,6 +40,10 @@ local RELEASE_TIME   = 0.3   -- s, the button must stay released this long to co
 local HOLD_RESET     = 3.0   -- s, holding the button this long resets the minimum
 local SPEAK_GAP      = 1.0   -- s, never two readings closer than this
 
+local START_QUIET    = 5     -- s after the signal appears with no voice alerts
+local SWAP_GAP       = 10    -- s without signal that may mean a new battery
+local SWAP_RISE      = 10    -- %, how much fuller a new battery has to be
+
 local DEFAULT_SENSOR = "ADC2"
 local DEFAULT_SWITCH = "SJ\u{2193}"   -- SJ pressed (SJ + down arrow)
 
@@ -203,6 +207,20 @@ local function resetAlerts(widget)
   widget.pending, widget.beeps = nil, 0
 end
 
+-- Power-up, model change and battery connection never read the voltage: the
+-- thresholds that are already crossed are marked as done. Only a threshold
+-- crossed later is read. A battery that is already at the landing level still
+-- gets the warning beeps.
+local function takeBaseline(widget, now)
+  resetAlerts(widget)
+  if not widget.alerts then return end
+  for i = 1, widget.stage do widget.done[i] = true end
+  if widget.stage == STAGES then
+    widget.pending, widget.beeps, widget.mute = STAGES, BEEP_COUNT, true
+    widget.nextStepAt = now
+  end
+end
+
 local function updateAlerts(widget, now)
   if not widget.alerts then
     resetAlerts(widget)
@@ -214,7 +232,7 @@ local function updateAlerts(widget, now)
   -- Entering a stage: one reading (with beeps first at the landing stage)
   if stage > 0 and not done[stage] then
     for i = 1, stage do done[i] = true end
-    widget.pending = stage
+    widget.pending, widget.mute = stage, false
     widget.beeps = (stage == STAGES) and BEEP_COUNT or 0
     widget.nextStepAt = now
   end
@@ -239,7 +257,7 @@ local function updateAlerts(widget, now)
       widget.beeps = widget.beeps - 1
       widget.nextStepAt = now + BEEP_STEP
     else
-      speak(widget)
+      if not widget.mute then speak(widget) end
       widget.pending = nil
     end
   end
@@ -295,6 +313,9 @@ local function create()
     tenths = nil, minTenths = nil, percent = nil,
     stage = 0, level = LEVEL_OK, blink = false,
     done = {}, clearAt = {}, pending = nil, beeps = 0, nextStepAt = 0,
+    mute = false,
+    baseline = "start",      -- "start" / "swap" while waiting to take a baseline
+    quietUntil = nil, lostAt = nil, lastPct = nil,
     voltText = NO_RX, pctText = "--%", minText = "MIN  --.-V",
     -- timing
     nextWakeup = 0, nextLookup = 0, armed = false, releasedAt = nil, pressedAt = nil, wasReset = false,
@@ -363,7 +384,30 @@ local function wakeup(widget)
       widget.level = level
       dirty = true
     end
-    updateAlerts(widget, now)
+
+    if widget.lostAt and widget.lastPct and not widget.baseline
+        and now - widget.lostAt >= SWAP_GAP then
+      widget.baseline = "swap"
+    end
+    widget.lostAt = nil
+
+    if widget.baseline then
+      -- let the first readings settle before deciding anything
+      widget.quietUntil = widget.quietUntil or now + START_QUIET
+      if now >= widget.quietUntil then
+        if widget.baseline == "start" or percent >= widget.lastPct + SWAP_RISE then
+          takeBaseline(widget, now)
+        end
+        widget.baseline, widget.quietUntil = nil, nil
+      end
+    end
+    if not widget.baseline then
+      updateAlerts(widget, now)
+      widget.lastPct = percent
+    end
+  else
+    widget.quietUntil = nil
+    widget.lostAt = widget.lostAt or now
   end
   local minBefore = widget.minRaw
   updateSwitch(widget, now)
@@ -600,6 +644,7 @@ end
 local function resetMin(widget)
   widget.minRaw = widget.raw     -- nil without signal, the live value otherwise
   resetAlerts(widget)
+  widget.baseline, widget.quietUntil, widget.lastPct = "start", nil, nil
 end
 
 -- ---------------------------------------------------------------------------
