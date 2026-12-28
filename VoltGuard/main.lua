@@ -50,9 +50,9 @@ local ALIGN_RIGHT  = TEXT_RIGHT or RIGHT
 local FONTS = { FONT_XXL, FONT_XL, FONT_L, FONT_M, FONT_S, FONT_XS, FONT_XXS }
 
 -- Colors are created once, never inside paint()
-local C_BG         = lcd.RGB(24, 44, 84)
 local C_CASE       = lcd.RGB(255, 255, 255)
-local C_TRACK      = lcd.RGB(12, 22, 46)
+local C_TRACK      = lcd.RGB(8, 10, 14)
+local C_TRACK_DAY  = lcd.RGB(215, 215, 215)
 local C_TEXT       = lcd.RGB(255, 255, 255)
 local C_DIM        = lcd.RGB(160, 170, 185)
 local C_FILL       = lcd.RGB(255, 248, 215)
@@ -63,7 +63,7 @@ local C_BG_WARN    = lcd.RGB(120, 62, 0)
 local C_BG_CRIT    = lcd.RGB(165, 0, 0)
 
 local LEVEL_COLOR = { [0] = C_FILL, C_ORANGE, C_RED }
-local BLINK_BG    = { [0] = C_BG, C_BG_WARN, C_BG_CRIT }
+local BLINK_BG    = { C_BG_WARN, C_BG_CRIT }
 
 local LIMIT_LABELS   = { "First Alert", "Second Alert", "Landing Alert" }
 local LIMIT_DEFAULTS = { 70, 35, 15 }
@@ -504,7 +504,7 @@ local function drawBigVoltage(text, cx, y, h)
   lcd.drawText(x, y + h - floor(unitH * 0.82), "V")
 end
 
-local function drawBattery(widget, color, caseColor)
+local function drawBattery(widget, color, caseColor, trackColor)
   local x, y, w, h = widget.icoX, widget.icoY, widget.icoW, widget.icoH
   local cap, wall = widget.capH, widget.wall
 
@@ -514,7 +514,7 @@ local function drawBattery(widget, color, caseColor)
 
   local ix, iy = x + wall, y + cap + wall
   local iw, ih = w - wall * 2, h - cap - wall * 2
-  lcd.color(C_TRACK)
+  lcd.color(trackColor)
   lcd.drawFilledRectangle(ix, iy, iw, ih)
 
   local pct = widget.percent
@@ -537,14 +537,22 @@ local function paint(widget)
   local blink = widget.blink
   local color = LEVEL_COLOR[level]
 
-  -- Background
-  lcd.color(blink and BLINK_BG[level] or C_BG)
-  lcd.drawFilledRectangle(0, 0, w, h)
+  -- The background is the radio's own: the widget paints it only while blinking.
+  -- Text follows the theme, white on a blinking background.
+  local dark = not lcd.darkMode or lcd.darkMode()
+  local text = lcd.themeColor(THEME_DEFAULT_COLOR)
+  if blink then
+    lcd.color(BLINK_BG[level])
+    lcd.drawFilledRectangle(0, 0, w, h)
+    text = C_TEXT
+  end
+  -- Cream and pale yellow are unreadable on a light theme
+  if level == LEVEL_OK and not dark then color = text end
 
-  drawBattery(widget, color, blink and C_TEXT or C_CASE)
+  drawBattery(widget, color, text, (dark or blink) and C_TRACK or C_TRACK_DAY)
 
   -- Texts
-  lcd.color(valid and C_TEXT or C_RED)
+  lcd.color(valid and text or C_RED)
   if widget.bigH and valid then
     drawBigVoltage(widget.voltText, widget.voltX, widget.voltY, widget.bigH)
   else
@@ -555,13 +563,14 @@ local function paint(widget)
   end
 
   lcd.font(widget.rowFont)
-  lcd.color(not valid and C_DIM or (blink and C_TEXT or (level > LEVEL_OK and color or C_PCT)))
+  lcd.color(not valid and C_DIM
+    or (blink and text or (level > LEVEL_OK and color or (dark and C_PCT or text))))
   local align = widget.showRowMin and ALIGN_LEFT or ALIGN_CENTER
   lcd.drawText(widget.pctX, widget.rowY, widget.pctText, align)
   lcd.drawText(widget.pctX + 1, widget.rowY, widget.pctText, align)
 
   if widget.showRowMin then
-    lcd.color(C_TEXT)
+    lcd.color(text)
     lcd.drawText(widget.minX, widget.rowY, widget.minText, ALIGN_RIGHT)
     lcd.drawText(widget.minX - 1, widget.rowY, widget.minText, ALIGN_RIGHT)
   end
