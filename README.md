@@ -13,7 +13,7 @@
 - **Slim battery icon** with a large voltage, the percentage and the minimum voltage
 - **Steady readout:** a change of one or two tenths is shown only if it lasts 2.5 seconds
 - **Voice alerts** at 70%, 35% and 15% (landing). Each one is read once; the landing alert beeps three times first
-- **Voltage on demand:** press SJ to hear it, one reading per press
+- **Voltage on demand:** press SJ to hear it, one reading per press; hold 3 seconds to reset the minimum
 - **ADC2** is the default voltage sensor
 - **1S to 14S** LiPo, with ratio and offset calibration
 - **NO RX** in red when telemetry is lost
@@ -48,11 +48,11 @@ Taken in the ETHOS simulator, not photos of a radio.
 | First Alert | 70% | One voltage readout |
 | Second Alert | 35% | Readout, orange blinking |
 | Landing Alert | 15% | Three beeps and a readout, red blinking |
-| Read Voltage Switch | SJ | Press to hear the voltage |
+| Read Voltage Switch | SJ | Short press to hear the voltage (read on release), hold 3 s to reset the minimum |
 
 The percentage is linear from 3.50 V (0%) to 4.20 V (100%) per cell. It is an estimate, and voltage sags under load.
 
-**Reset the minimum:** open the widget menu and choose *Reset min voltage*.
+**Reset the minimum:** hold SJ for 3 seconds. You hear a beep, and no voltage readout.
 
 ## Reporting problems
 
