@@ -34,10 +34,10 @@ local BEEP_STEP     = 0.35   -- s between beeps
 local LEVEL_HYST    = 2      -- %, stops the color flickering around a threshold
 local REARM_HOLD    = 30     -- s above a threshold before its alert re-arms
 
-local SWITCH_LOCKOUT = 1.0   -- s, shortest time between two manual readings
 local SETTLE_TIME    = 2.5   -- s, a small change must last this long to be shown
 local JUMP_TENTHS    = 3     -- 0.1 V units, a change this big is shown at once
 local RELEASE_TIME   = 0.3   -- s, the button must stay released this long to count again
+local HOLD_RESET     = 3.0   -- s, holding the button this long resets the minimum
 local SPEAK_GAP      = 1.0   -- s, never two readings closer than this
 
 local DEFAULT_SENSOR = "ADC2"
@@ -249,20 +249,30 @@ end
 -- Manual reading switch
 -- ---------------------------------------------------------------------------
 
--- One reading per press. Holding or releasing the button says nothing.
+-- A short press reads the voltage when the button is let go. Holding it for
+-- HOLD_RESET seconds resets the minimum (one beep) and reads nothing, so no
+-- voice can come from this widget while the button is down. The alerts are left
+-- as they are.
 local function updateSwitch(widget, now)
   local sw = widget.readSwitch
   if not sw then return end
   if sw:state() == true then
-    -- armed is false on the first pass: a button already held must not speak
-    if widget.armed and now >= widget.switchReadyAt then
-      widget.switchReadyAt = now + SWITCH_LOCKOUT
-      speak(widget)
+    widget.releasedAt = nil
+    -- armed is false on the first pass: a button already held does nothing
+    if widget.armed then
+      widget.armed, widget.pressedAt = false, now
+    elseif widget.pressedAt and not widget.wasReset
+        and now - widget.pressedAt >= HOLD_RESET then
+      widget.wasReset = true
+      widget.minRaw = widget.raw     -- nil without signal, the live value otherwise
+      beep()
     end
-    widget.armed, widget.releasedAt = false, nil
-  elseif not widget.armed then
+  else
     widget.releasedAt = widget.releasedAt or now
-    if now - widget.releasedAt >= RELEASE_TIME then widget.armed = true end
+    if now - widget.releasedAt >= RELEASE_TIME then
+      if widget.pressedAt and not widget.wasReset then speak(widget) end
+      widget.pressedAt, widget.wasReset, widget.armed = nil, false, true
+    end
   end
 end
 
@@ -287,7 +297,7 @@ local function create()
     done = {}, clearAt = {}, pending = nil, beeps = 0, nextStepAt = 0,
     voltText = NO_RX, pctText = "--%", minText = "MIN  --.-V",
     -- timing
-    nextWakeup = 0, nextLookup = 0, switchReadyAt = 0, armed = false, releasedAt = nil,
+    nextWakeup = 0, nextLookup = 0, armed = false, releasedAt = nil, pressedAt = nil, wasReset = false,
     -- layout cache
     layW = 0, layH = 0,
   }
@@ -355,7 +365,14 @@ local function wakeup(widget)
     end
     updateAlerts(widget, now)
   end
+  local minBefore = widget.minRaw
   updateSwitch(widget, now)
+  if widget.minRaw ~= minBefore then
+    widget.minTenths = widget.minRaw
+      and floor(max(0, calibrate(widget, widget.minRaw)) * 10 + 0.5) or nil
+    updateMinText(widget)
+    dirty = true
+  end
 
   -- Blinking
   local blink = percent ~= nil and widget.level > LEVEL_OK
@@ -585,16 +602,6 @@ local function resetMin(widget)
   resetAlerts(widget)
 end
 
--- Entry in the native ETHOS widget menu
-local function menu(widget)
-  return {
-    { "Reset min voltage", function()
-        resetMin(widget)
-        lcd.invalidate()
-      end },
-  }
-end
-
 -- ---------------------------------------------------------------------------
 -- Settings page
 -- ---------------------------------------------------------------------------
@@ -660,7 +667,7 @@ local function configure(widget)
     function() return widget.readSwitch end,
     function(v)
       widget.readSwitch = v
-      widget.armed, widget.releasedAt = false, nil
+      widget.armed, widget.releasedAt, widget.pressedAt = false, nil, nil
     end)
 end
 
@@ -732,7 +739,7 @@ end
 local function init()
   system.registerWidget({
     key = KEY, name = NAME,
-    create = create, wakeup = wakeup, paint = paint, menu = menu,
+    create = create, wakeup = wakeup, paint = paint,
     configure = configure, read = read, write = write,
     title = false,
   })
